@@ -21,7 +21,6 @@ const UPCOMING_ORDER = {
 }
 
 const UPCOMING_PHASES = [
-  { to: '/service-history', label: 'Service history', phase: 3, icon: 'wrench', body: 'Every past service in one chronological record.' },
   { to: '/invoices', label: 'Invoice reader', phase: 4, icon: 'invoice', body: 'Upload a bill and get it extracted automatically.' },
   { to: '/assistant', label: 'AI car assistant', phase: 5, icon: 'chat', body: 'Ask anything about your vehicle and its bills.' },
   { to: '/expenses', label: 'Expenses', phase: 7, icon: 'wallet', body: 'Trends, categories and forward cost estimates.' },
@@ -49,20 +48,22 @@ function InsightCard({ insight }) {
 }
 
 export function DashboardPage() {
-  const { vehicles, activeVehicle, activeTasks, loading, updateOdometer } = useVehicles()
+  const { vehicles, activeVehicle, activeTasks, activeRecords, loading, updateOdometer } = useVehicles()
 
   const derived = useMemo(() => {
     if (!activeVehicle) return null
     const summary = summarizeTasks(activeTasks, activeVehicle)
     const forecast = forecastCost(activeTasks, activeVehicle, 90)
-    const insights = buildInsights(activeVehicle, activeTasks)
+    const insights = buildInsights(activeVehicle, activeTasks, undefined, {
+      hasServiceHistory: (activeRecords ?? []).length > 0,
+    })
     const upcoming = [...summary.evaluated].sort((a, b) => {
       const order = (UPCOMING_ORDER[a.status] ?? 9) - (UPCOMING_ORDER[b.status] ?? 9)
       if (order !== 0) return order
       return (a.daysRemaining ?? 9999) - (b.daysRemaining ?? 9999)
     })
     return { summary, forecast, insights, upcoming }
-  }, [activeVehicle, activeTasks])
+  }, [activeVehicle, activeTasks, activeRecords])
 
   if (loading) {
     return (
@@ -271,7 +272,7 @@ export function DashboardPage() {
 
       <section>
         <h2 className="mb-3 text-sm font-semibold text-ink-800">Coming next in your roadmap</h2>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-3">
           {UPCOMING_PHASES.map((item) => (
             <Card key={item.to} className="p-4">
               <div className="flex items-start justify-between">
