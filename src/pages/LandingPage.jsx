@@ -30,7 +30,7 @@ const FEATURES = [
 const ROADMAP = [
   { phase: 1, label: 'Foundation', done: true },
   { phase: 2, label: 'Dashboard & maintenance engine', done: true },
-  { phase: 3, label: 'Service history' },
+  { phase: 3, label: 'Service history', done: true },
   { phase: 4, label: 'AI invoice reader' },
   { phase: 5, label: 'AI assistant' },
   { phase: 6, label: 'Reminders' },
@@ -71,7 +71,7 @@ export function LandingPage() {
           <div className="relative mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:py-24">
             <div>
               <Badge tone="dark" className="bg-white/10 text-slate-200">
-                Phase 1 foundation is live
+                Phase 3 service history is live
               </Badge>
               <h1 className="mt-5 text-4xl leading-tight font-semibold text-white sm:text-5xl">
                 Stop guessing what your car needs next.

@@ -62,27 +62,6 @@ function PlannedPhasePage({ phase, eyebrow, title, description, icon, capabiliti
   )
 }
 
-export function ServiceHistoryPage() {
-  return (
-    <PlannedPhasePage
-      phase={3}
-      eyebrow="Service history"
-      title="Digital service history"
-      icon="wrench"
-      description="A chronological record of every service, workshop visit and expense for each vehicle."
-      capabilities={[
-        'Add, edit and delete service records with date, odometer, workshop and items replaced.',
-        'Attach the invoice file to each record and search the full history.',
-        'Automatic recalculation of the maintenance schedule after each new record.',
-      ]}
-      dependsOn={[
-        'service_records table (already created in the Phase 1 database schema).',
-        'User verification of every figure before it is written to history.',
-      ]}
-    />
-  )
-}
-
 export function InvoicesPage() {
   return (
     <PlannedPhasePage
