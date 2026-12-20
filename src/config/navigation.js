@@ -13,7 +13,7 @@ export const NAV_SECTIONS = [
     label: 'My vehicle',
     items: [
       { to: '/vehicles', label: 'Garage', icon: 'car' },
-      { to: '/service-history', label: 'Service history', icon: 'wrench', phase: 3 },
+      { to: '/service-history', label: 'Service history', icon: 'wrench' },
       { to: '/invoices', label: 'Invoice reader', icon: 'invoice', phase: 4 },
       { to: '/reminders', label: 'Reminders', icon: 'bell', phase: 6 },
       { to: '/expenses', label: 'Expenses', icon: 'wallet', phase: 7 },
