@@ -9,8 +9,9 @@
 --
 -- NOTE (remediation M-4): `create table if not exists` means the CHECK
 -- constraints below are only created on a FRESH database. On an existing
--- project, apply the companion migration instead:
+-- project, apply the companion migrations instead:
 --   supabase/migrations/20261115_m4_input_constraints.sql
+--   supabase/migrations/20261124_p3_service_record_task_keys.sql  (Phase 3)
 -- ===========================================================================
 
 -- ---------------------------------------------------------------------------
@@ -101,6 +102,9 @@ create table if not exists public.service_records (
   total_cost          numeric(10, 2),
   invoice_url         text,
   notes               text,
+  -- Phase 3: the maintenance items (maintenance_tasks.task_key) this visit
+  -- completed, so the maintenance schedule can be recalculated from history.
+  task_keys           text[] not null default '{}',
   created_at          timestamptz not null default now(),
   constraint service_records_odometer_range
     check (odometer_reading is null or odometer_reading between 0 and 2000000),
@@ -119,7 +123,11 @@ create table if not exists public.service_records (
   constraint service_records_notes_len
     check (notes is null or char_length(notes) <= 2000),
   constraint service_records_service_date_not_future
-    check (service_date <= current_date)
+    check (service_date <= current_date),
+  -- Guard against unbounded arrays; the app links at most one entry per tracked
+  -- maintenance item (currently 11) and caps at 50.
+  constraint service_records_task_keys_len
+    check (array_length(task_keys, 1) is null or array_length(task_keys, 1) <= 50)
 );
 create index if not exists service_records_vehicle_id_idx
   on public.service_records (vehicle_id, service_date desc);
