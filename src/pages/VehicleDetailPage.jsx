@@ -16,19 +16,37 @@ import { Icon } from '@/components/ui/Icons'
 import { formatDate, formatINR, formatNumber, vehicleTitle } from '@/lib/utils'
 import { useVehicles } from '@/context/VehiclesContext'
 import { forecastCost, summarizeTasks } from '@/services/maintenanceEngine'
+import { EMPTY_SERVICE_RECORD, toServiceRecordForm } from '@/services/serviceRecords'
 import { MaintenanceList } from '@/components/maintenance/MaintenanceTaskRow'
 import { OdometerCard } from '@/components/vehicle/OdometerCard'
+import { ServiceRecordForm } from '@/components/service/ServiceRecordForm'
+import { ServiceRecordList } from '@/components/service/ServiceRecordList'
 
 export function VehicleDetailPage() {
   const { vehicleId } = useParams()
   const navigate = useNavigate()
-  const { vehicles, tasksByVehicle, loading, activeVehicleId, selectVehicle, updateOdometer, removeVehicle } =
-    useVehicles()
+  const {
+    vehicles,
+    tasksByVehicle,
+    recordsByVehicle,
+    loading,
+    activeVehicleId,
+    selectVehicle,
+    updateOdometer,
+    removeVehicle,
+    addServiceRecord,
+    editServiceRecord,
+    removeServiceRecord,
+  } = useVehicles()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [historyMode, setHistoryMode] = useState(null) // null | 'add' | record
+  const [historyBusyId, setHistoryBusyId] = useState(null)
+  const [historyError, setHistoryError] = useState('')
 
   const vehicle = vehicles.find((item) => item.id === vehicleId)
   const tasks = tasksByVehicle[vehicleId] ?? []
+  const records = recordsByVehicle[vehicleId] ?? []
 
   const derived = useMemo(() => {
     if (!vehicle) return null
@@ -41,7 +59,7 @@ export function VehicleDetailPage() {
   const handleDelete = async () => {
     setError('')
     const confirmed = window.confirm(
-      `Delete ${vehicleTitle(vehicle)} and its maintenance schedule? This cannot be undone.`,
+      `Delete ${vehicleTitle(vehicle)} along with its maintenance schedule and service history? This cannot be undone.`,
     )
     if (!confirmed) return
 
@@ -52,6 +70,33 @@ export function VehicleDetailPage() {
     } catch (cause) {
       setError(cause.message)
       setBusy(false)
+    }
+  }
+
+  const handleAddRecord = async (form) => {
+    await addServiceRecord(vehicle.id, form)
+    setHistoryMode(null)
+  }
+
+  const handleEditRecord = async (form) => {
+    await editServiceRecord(vehicle.id, historyMode.id, form)
+    setHistoryMode(null)
+  }
+
+  const handleDeleteRecord = async (record) => {
+    setHistoryError('')
+    const confirmed = window.confirm(
+      `Delete the service record from ${formatDate(record.service_date)}? The maintenance schedule will be recalculated.`,
+    )
+    if (!confirmed) return
+
+    setHistoryBusyId(record.id)
+    try {
+      await removeServiceRecord(vehicle.id, record.id)
+    } catch (cause) {
+      setHistoryError(cause.message)
+    } finally {
+      setHistoryBusyId(null)
     }
   }
 
@@ -144,19 +189,60 @@ export function VehicleDetailPage() {
             <CardHeader
               icon="invoice"
               title="Service history"
-              subtitle="Chronological records of every workshop visit"
-              action={<Badge tone="neutral">Phase 3</Badge>}
-            />
-            <EmptyState
-              icon="wrench"
-              title="Service records arrive in Phase 3"
-              description="You'll be able to add visits manually or let the AI invoice reader create them for you."
+              subtitle={
+                records.length > 0
+                  ? `${records.length} record${records.length === 1 ? '' : 's'} · newest first`
+                  : 'Chronological records of every workshop visit'
+              }
               action={
-                <Button as={Link} to="/service-history" variant="secondary" size="sm">
-                  See what's planned
-                </Button>
+                historyMode ? null : (
+                  <div className="flex items-center gap-2">
+                    <Button as={Link} to="/service-history" variant="ghost" size="sm">
+                      View all
+                    </Button>
+                    <Button icon="plus" size="sm" onClick={() => setHistoryMode('add')}>
+                      Add record
+                    </Button>
+                  </div>
+                )
               }
             />
+
+            {historyError ? (
+              <div className="px-5 pt-4">
+                <Alert tone="danger">{historyError}</Alert>
+              </div>
+            ) : null}
+
+            {historyMode ? (
+              <div className="p-5 pt-4">
+                <ServiceRecordForm
+                  initialValues={
+                    historyMode === 'add'
+                      ? vehicle.current_odometer > 0
+                        ? { ...EMPTY_SERVICE_RECORD, odometer_reading: String(vehicle.current_odometer) }
+                        : EMPTY_SERVICE_RECORD
+                      : toServiceRecordForm(historyMode)
+                  }
+                  tasks={tasks}
+                  onSubmit={historyMode === 'add' ? handleAddRecord : handleEditRecord}
+                  onCancel={() => setHistoryMode(null)}
+                  submitLabel={historyMode === 'add' ? 'Save record' : 'Save changes'}
+                />
+              </div>
+            ) : (
+              <div className="mt-2">
+                <ServiceRecordList
+                  plain
+                  records={records}
+                  tasks={tasks}
+                  onEdit={(record) => setHistoryMode(record)}
+                  onDelete={handleDeleteRecord}
+                  busyId={historyBusyId}
+                  emptyHint="Log your last service to move the schedule forward automatically - or let the Phase 4 invoice reader create records for you."
+                />
+              </div>
+            )}
           </Card>
         </div>
 
@@ -195,8 +281,7 @@ export function VehicleDetailPage() {
               <div>
                 <h3 className="text-sm font-semibold text-ink-800">Remove vehicle</h3>
                 <p className="mt-1 text-xs text-slate-500">
-                  Deletes the vehicle and its maintenance schedule. Service records added later are
-                  deleted with it.
+                  Deletes the vehicle together with its maintenance schedule and every service record.
                 </p>
                 <Button variant="danger" size="sm" className="mt-3" loading={busy} onClick={handleDelete}>
                   Delete vehicle
