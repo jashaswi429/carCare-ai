@@ -11,6 +11,7 @@ import { DashboardPage } from '@/pages/DashboardPage'
 import { VehiclesPage } from '@/pages/VehiclesPage'
 import { VehicleNewPage } from '@/pages/VehicleNewPage'
 import { VehicleDetailPage } from '@/pages/VehicleDetailPage'
+import { ServiceHistoryPage } from '@/pages/ServiceHistoryPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import {
@@ -18,7 +19,6 @@ import {
   ExpensesPage,
   InvoicesPage,
   RemindersPage,
-  ServiceHistoryPage,
 } from '@/pages/PlannedPages'
 
 /**
