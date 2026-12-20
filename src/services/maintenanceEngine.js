@@ -121,6 +121,85 @@ export function buildTaskRows(vehicle, today = new Date()) {
   })
 }
 
+/** Newest service date first; records without a date sort last, created_at breaks ties. */
+const compareRecordsByRecency = (a, b) => {
+  const aDate = a?.service_date ? new Date(a.service_date).getTime() : Number.NEGATIVE_INFINITY
+  const bDate = b?.service_date ? new Date(b.service_date).getTime() : Number.NEGATIVE_INFINITY
+  if (aDate !== bDate) return bDate - aDate
+  const aCreated = a?.created_at ? new Date(a.created_at).getTime() : 0
+  const bCreated = b?.created_at ? new Date(b.created_at).getTime() : 0
+  return bCreated - aCreated
+}
+
+/** Sort service records newest-first without mutating the input. */
+export function sortServiceRecords(records = []) {
+  return [...records].sort(compareRecordsByRecency)
+}
+
+/**
+ * The last service the user reported at onboarding acts as an implicit
+ * completion for every task, exactly as buildTaskRows treats it. A later
+ * service record overrides it, and deleting that record falls back to it.
+ */
+function onboardingBaseline(vehicle) {
+  const hasDate = Boolean(vehicle?.previous_service_date)
+  const hasOdometer = vehicle?.previous_service_odometer != null
+  if (!hasDate && !hasOdometer) return null
+  return {
+    service_date: vehicle.previous_service_date ?? null,
+    odometer_reading: hasOdometer ? Number(vehicle.previous_service_odometer) : null,
+  }
+}
+
+/**
+ * Recompute every maintenance task from the vehicle's service history.
+ *
+ * A task's completion is the most recent service record that links to its
+ * task_key, falling back to the last service the user reported at onboarding.
+ * Tasks with a completion get their last-completed and next-due values refreshed
+ * (so adding a record advances the schedule, and deleting it falls back to the
+ * previous completion). Tasks with no completion keep their existing schedule
+ * and only have their status re-evaluated - this guarantees a plain odometer
+ * update can never silently push an item out of view.
+ */
+export function recomputeTasksFromHistory(tasks = [], records = [], vehicle, today = new Date()) {
+  const currentOdometer = Number(vehicle?.current_odometer) || 0
+  const baseline = onboardingBaseline(vehicle)
+  const ordered = sortServiceRecords(records)
+
+  return tasks.map((task) => {
+    const linked = ordered.find(
+      (record) => Array.isArray(record.task_keys) && record.task_keys.includes(task.task_key),
+    )
+    const completion = [linked, baseline].filter(Boolean).sort(compareRecordsByRecency)[0] ?? null
+
+    if (!completion) {
+      return { ...task, status: evaluateTask(task, vehicle, today).status }
+    }
+
+    const odometer = completion.odometer_reading != null ? Number(completion.odometer_reading) : null
+    const date = completion.service_date ?? null
+    // Mirror buildTaskRows: an unknown half of the baseline is projected from
+    // the data we actually hold (current odometer, today's date).
+    const baseOdometer = odometer ?? currentOdometer
+    const baseDate = date ? new Date(date) : new Date(today)
+
+    const row = {
+      ...task,
+      last_completed_date: date,
+      last_completed_odometer: odometer,
+      next_due_odometer: task.recommended_interval_km
+        ? baseOdometer + task.recommended_interval_km
+        : null,
+      next_due_date: task.recommended_interval_months
+        ? toISODate(addMonths(baseDate, task.recommended_interval_months))
+        : null,
+    }
+    const { status } = evaluateTask(row, vehicle, today)
+    return { ...row, status }
+  })
+}
+
 /** Fleet-level roll-up used by the dashboard header. */
 export function summarizeTasks(tasks = [], vehicle, today = new Date()) {
   const evaluated = tasks.map((task) => withStatus(task, vehicle, today))
@@ -175,7 +254,7 @@ export function forecastCost(tasks = [], vehicle, horizonDays = 90, today = new 
  * Deterministic, explainable dashboard insights (rule_based).
  * Real AI-generated insights arrive in Phase 5 and will be labelled separately.
  */
-export function buildInsights(vehicle, tasks = [], today = new Date()) {
+export function buildInsights(vehicle, tasks = [], today = new Date(), { hasServiceHistory = false } = {}) {
   const summary = summarizeTasks(tasks, vehicle, today)
   const forecast = forecastCost(tasks, vehicle, 90, today)
   const insights = []
@@ -207,7 +286,7 @@ export function buildInsights(vehicle, tasks = [], today = new Date()) {
     })
   }
 
-  if (hasAssumedBaseline(vehicle)) {
+  if (hasAssumedBaseline(vehicle) && !hasServiceHistory) {
     insights.push({
       tone: 'neutral',
       title: 'Add your last service to sharpen every prediction',
