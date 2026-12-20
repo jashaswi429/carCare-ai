@@ -133,15 +133,54 @@ export const supabaseBackend = {
       )
     },
 
-    async syncMaintenanceTaskStatuses(rows = []) {
+    async syncMaintenanceTasks(rows = []) {
       const results = await Promise.all(
         rows.map((row) =>
-          supabase.from('maintenance_tasks').update({ status: row.status }).eq('id', row.id),
+          supabase
+            .from('maintenance_tasks')
+            .update({
+              status: row.status,
+              last_completed_date: row.last_completed_date,
+              last_completed_odometer: row.last_completed_odometer,
+              next_due_date: row.next_due_date,
+              next_due_odometer: row.next_due_odometer,
+            })
+            .eq('id', row.id),
         ),
       )
       const failure = results.find((result) => result.error)
       if (failure) throw new Error(failure.error.message)
       return rows
+    },
+
+    // --- Service history (Phase 3) ---------------------------------------
+    // Ownership is enforced by Row Level Security (service_records_all_own):
+    // every row must belong to a vehicle the signed-in user owns. The
+    // `vehicle_id` filter is for correctness, not security.
+
+    async listServiceRecords(vehicleId) {
+      return unwrap(
+        await supabase
+          .from('service_records')
+          .select('*')
+          .eq('vehicle_id', vehicleId)
+          .order('service_date', { ascending: false })
+          .order('created_at', { ascending: false }),
+      )
+    },
+
+    async createServiceRecord(record) {
+      return unwrap(await supabase.from('service_records').insert(record).select().single())
+    },
+
+    async updateServiceRecord(recordId, patch) {
+      return unwrap(
+        await supabase.from('service_records').update(patch).eq('id', recordId).select().single(),
+      )
+    },
+
+    async deleteServiceRecord(recordId) {
+      unwrap(await supabase.from('service_records').delete().eq('id', recordId))
     },
   },
 }

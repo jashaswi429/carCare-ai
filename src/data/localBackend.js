@@ -18,6 +18,7 @@ const KEYS = {
   session: 'acc.session',
   vehicles: 'acc.vehicles',
   tasks: 'acc.tasks',
+  serviceRecords: 'acc.serviceRecords',
 }
 
 const read = (key, fallback) => {
@@ -58,6 +59,14 @@ const requireUser = () => {
   const user = read(KEYS.users, []).find((candidate) => candidate.id === session.userId)
   if (!user) throw new Error('Your session has expired. Please sign in again.')
   return user
+}
+
+/** Throw unless the vehicle exists and belongs to the signed-in user. */
+const requireOwnedVehicle = (user, vehicleId) => {
+  const vehicle = read(KEYS.vehicles, []).find((row) => row.id === vehicleId)
+  if (!vehicle) throw new Error('Vehicle not found.')
+  if (vehicle.user_id !== user.id) throw new Error('You do not have access to this vehicle.')
+  return vehicle
 }
 
 export const localBackend = {
@@ -169,6 +178,12 @@ export const localBackend = {
         KEYS.tasks,
         read(KEYS.tasks, []).filter((row) => row.vehicle_id !== vehicleId),
       )
+      // Service history belongs to the vehicle, so it goes with it (cascades in
+      // Supabase via the foreign key; done explicitly here).
+      write(
+        KEYS.serviceRecords,
+        read(KEYS.serviceRecords, []).filter((row) => row.vehicle_id !== vehicleId),
+      )
     },
 
     async listMaintenanceTasks(vehicleId) {
@@ -184,14 +199,66 @@ export const localBackend = {
       return tasks[index]
     },
 
-    /** Persist recalculated statuses in one go (used after an odometer update). */
-    async syncMaintenanceTaskStatuses(rows = []) {
+    /** Persist recalculated tasks (status + schedule) in one go. */
+    async syncMaintenanceTasks(rows = []) {
       if (rows.length === 0) return []
       const tasks = read(KEYS.tasks, [])
       const byId = new Map(rows.map((row) => [row.id, row]))
       const next = tasks.map((task) => (byId.has(task.id) ? { ...task, ...byId.get(task.id) } : task))
       write(KEYS.tasks, next)
       return rows
+    },
+
+    // --- Service history (Phase 3) ---------------------------------------
+    // Every method re-checks ownership of the parent vehicle, mirroring the
+    // RLS policy in Supabase (service_records_all_own) so demo mode behaves the
+    // same way for a second signed-in user in the same browser profile.
+
+    async listServiceRecords(vehicleId) {
+      const user = requireUser()
+      requireOwnedVehicle(user, vehicleId)
+      return read(KEYS.serviceRecords, [])
+        .filter((row) => row.vehicle_id === vehicleId)
+        .sort((a, b) => (a.service_date < b.service_date ? 1 : -1))
+    },
+
+    async createServiceRecord(record) {
+      const user = requireUser()
+      requireOwnedVehicle(user, record.vehicle_id)
+      const stored = { ...record, id: uid(), created_at: now() }
+      write(KEYS.serviceRecords, [...read(KEYS.serviceRecords, []), stored])
+      return stored
+    },
+
+    async updateServiceRecord(recordId, patch) {
+      const user = requireUser()
+      const records = read(KEYS.serviceRecords, [])
+      const index = records.findIndex((row) => row.id === recordId)
+      if (index === -1) throw new Error('Service record not found.')
+      requireOwnedVehicle(user, records[index].vehicle_id)
+      // Immutable fields are re-pinned so a patch can never move a record to
+      // another vehicle or change its identity.
+      records[index] = {
+        ...records[index],
+        ...patch,
+        id: records[index].id,
+        vehicle_id: records[index].vehicle_id,
+        created_at: records[index].created_at,
+      }
+      write(KEYS.serviceRecords, records)
+      return records[index]
+    },
+
+    async deleteServiceRecord(recordId) {
+      const user = requireUser()
+      const records = read(KEYS.serviceRecords, [])
+      const record = records.find((row) => row.id === recordId)
+      if (!record) throw new Error('Service record not found.')
+      requireOwnedVehicle(user, record.vehicle_id)
+      write(
+        KEYS.serviceRecords,
+        records.filter((row) => row.id !== recordId),
+      )
     },
   },
 }
